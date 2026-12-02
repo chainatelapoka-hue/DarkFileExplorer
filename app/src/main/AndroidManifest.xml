@@ -12,7 +12,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="Dark Explorer"
+        android:label="Explo"
         android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.DarkFileExplorer">
