@@ -10,34 +10,9 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 
-data class FileModel(
-    val name: String,
-    val path: String,
-    val isDirectory: Boolean,
-    val size: Long,
-    val lastModified: Long,
-    val extension: String
-)
-
 object FileRepository {
 
     fun root(): File = Environment.getExternalStorageDirectory()
-
-    fun list(dir: File): List<FileModel> {
-        val files = dir.listFiles()?.filter { !it.name.startsWith(".") } ?: return emptyList()
-        return files
-            .map { f ->
-                FileModel(
-                    name = f.name,
-                    path = f.absolutePath,
-                    isDirectory = f.isDirectory,
-                    size = if (f.isDirectory) 0L else f.length(),
-                    lastModified = f.lastModified(),
-                    extension = f.extension.lowercase()
-                )
-            }
-            .sortedWith(compareBy<FileModel>({ !it.isDirectory }, { it.name.lowercase() }))
-    }
 
     /** Returns Pair(usedBytes, totalBytes). */
     fun storage(): Pair<Long, Long> {
@@ -55,15 +30,17 @@ object FileRepository {
     }
 
     fun openFile(context: Context, file: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, mime)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
             Toast.makeText(context, "এই ফাইল খোলার মতো অ্যাপ পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
+        } catch (e: IllegalArgumentException) {
+            Toast.makeText(context, "এই ফাইলটি খোলা যাচ্ছে না", Toast.LENGTH_SHORT).show()
         }
     }
 }

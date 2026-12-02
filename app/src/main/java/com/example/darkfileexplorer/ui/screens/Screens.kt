@@ -9,14 +9,12 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,49 +23,66 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.Canvas
-import com.example.darkfileexplorer.data.FileModel
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.fragment.app.FragmentActivity
+import com.example.darkfileexplorer.data.AppPrefs
+import com.example.darkfileexplorer.data.FileOps
 import com.example.darkfileexplorer.data.FileRepository
+import com.example.darkfileexplorer.data.StorageReport
 import com.example.darkfileexplorer.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 // ---------- Onboarding ----------
@@ -150,8 +165,9 @@ fun HomeScreen(
     val (used, total) = remember { FileRepository.storage() }
     val pct = if (total == 0L) 0f else used.toFloat() / total.toFloat()
     val root = FileRepository.root()
-    val downloads = File(root, "Download")
-    val recent = remember { FileRepository.list(downloads).filter { !it.isDirectory }.take(3) }
+    val recent by produceState(initialValue = emptyList<File>(), key1 = root) {
+        value = withContext(Dispatchers.IO) { FileOps.recent(root).take(3) }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -189,18 +205,18 @@ fun HomeScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CategoryTile("Documents", Icons.Default.Description, ColorYellow, Modifier.weight(1f)) { onCategory(File(root, "Documents")) }
-            CategoryTile("Downloads", Icons.Default.Download, Accent, Modifier.weight(1f)) { onCategory(downloads) }
-            CategoryTile("APKs", Icons.Default.Apps, ColorGreen, Modifier.weight(1f)) { onCategory(downloads) }
+            CategoryTile("Downloads", Icons.Default.Download, Accent, Modifier.weight(1f)) { onCategory(File(root, "Download")) }
+            CategoryTile("APKs", Icons.Default.Apps, ColorGreen, Modifier.weight(1f)) { onCategory(File(root, "Download")) }
         }
 
         Text("Recent files", color = TextPrimary, fontWeight = FontWeight.Medium)
         if (recent.isEmpty()) {
-            Text("Downloads folder-এ কোনো ফাইল পাওয়া যায়নি", color = TextSecondary, fontSize = 13.sp)
+            Text("সাম্প্রতিক কোনো ফাইল পাওয়া যায়নি", color = TextSecondary, fontSize = 13.sp)
         } else {
             recent.forEach { f ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg)
-                        .clickable { onOpenFile(File(f.path)) }
+                        .clickable { onOpenFile(f) }
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -208,7 +224,7 @@ fun HomeScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(f.name, color = TextPrimary, fontSize = 14.sp)
-                        Text(FileRepository.sizeText(f.size), color = TextSecondary, fontSize = 12.sp)
+                        Text(FileRepository.sizeText(f.length()), color = TextSecondary, fontSize = 12.sp)
                     }
                 }
             }
@@ -230,7 +246,7 @@ private fun StorageDonut(pct: Float) {
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = arcSize,
-                style = Stroke(width = stroke)
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
             )
             drawArc(
                 color = Accent,
@@ -239,7 +255,10 @@ private fun StorageDonut(pct: Float) {
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
             )
         }
         Text("${(pct * 100).toInt()}%", color = TextPrimary, fontWeight = FontWeight.Bold)
@@ -249,7 +268,7 @@ private fun StorageDonut(pct: Float) {
 @Composable
 private fun CategoryTile(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     tint: Color,
     modifier: Modifier,
     onClick: () -> Unit
@@ -263,282 +282,286 @@ private fun CategoryTile(
     }
 }
 
-// ---------- Browser ----------
+// ---------- Storage analyzer (real scan) ----------
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun BrowserScreen(
-    current: File,
-    root: File,
-    onNavigate: (File) -> Unit,
-    onBack: () -> Unit,
-    onOpenFile: (File) -> Unit
-) {
+fun AnalyzerScreen(root: File, onBack: () -> Unit) {
     val context = LocalContext.current
-    var grid by rememberSaveable { mutableStateOf(false) }
-    var selected by remember(current) { mutableStateOf(setOf<String>()) }
-    var sheetFile by remember { mutableStateOf<FileModel?>(null) }
-    val files = remember(current) { FileRepository.list(current) }
-
-    val crumbs = current.absolutePath.removePrefix(root.absolutePath).trim('/')
-    val crumbText = if (crumbs.isEmpty()) "Internal storage" else "Internal storage › ${crumbs.replace("/", " › ")}"
-
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
-            Text(current.name.ifEmpty { "Internal storage" }, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { Toast.makeText(context, "Search শীঘ্রই আসছে", Toast.LENGTH_SHORT).show() }) {
-                Icon(Icons.Default.Search, "Search", tint = TextSecondary)
-            }
-            IconButton(onClick = { grid = !grid }) {
-                Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Toggle view", tint = TextSecondary)
-            }
-        }
-        Text(crumbText, color = Accent, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
-
-        if (selected.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardSelected).padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Default.Close, "Clear", tint = TextPrimary) }
-                Text("${selected.size} selected", color = TextPrimary, modifier = Modifier.weight(1f))
-                IconButton(onClick = { toast(context, "Share শীঘ্রই আসছে") }) { Icon(Icons.Default.Share, "Share", tint = TextPrimary) }
-                IconButton(onClick = { toast(context, "Copy শীঘ্রই আসছে") }) { Icon(Icons.Default.ContentCopy, "Copy", tint = TextPrimary) }
-                IconButton(onClick = { toast(context, "Delete শীঘ্রই আসছে") }) { Icon(Icons.Default.Delete, "Delete", tint = ColorDanger) }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-
-        if (files.isEmpty()) {
-            Text("এই ফোল্ডার খালি বা পড়া যাচ্ছে না", color = TextSecondary, modifier = Modifier.padding(16.dp))
-        }
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 80.dp)) {
-            items(files, key = { it.path }) { item ->
-                val isSel = selected.contains(item.path)
-                Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(if (isSel) CardSelected else CardBg)
-                        .combinedClickable(
-                            onClick = {
-                                if (selected.isNotEmpty()) {
-                                    selected = if (isSel) selected - item.path else selected + item.path
-                                } else if (item.isDirectory) {
-                                    onNavigate(File(item.path))
-                                } else {
-                                    sheetFile = item
-                                }
-                            },
-                            onLongClick = {
-                                selected = if (isSel) selected - item.path else selected + item.path
-                            }
-                        )
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(iconFor(item), contentDescription = null, tint = tintFor(item), modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(item.name, color = TextPrimary, fontSize = 14.sp)
-                        Text(
-                            if (item.isDirectory) "Folder" else FileRepository.sizeText(item.size),
-                            color = TextSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                    if (isSel) Icon(Icons.Default.Check, contentDescription = null, tint = Accent)
-                    else if (item.isDirectory) Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
-                }
-            }
-        }
+    var reloadKey by remember { mutableIntStateOf(0) }
+    val report by produceState<StorageReport?>(initialValue = null, key1 = reloadKey) {
+        value = withContext(Dispatchers.IO) { FileOps.analyze(root) }
     }
 
-    sheetFile?.let { file ->
-        ModalBottomSheet(onDismissRequest = { sheetFile = null }, containerColor = CardBg) {
-            Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(iconFor(file), contentDescription = null, tint = tintFor(file), modifier = Modifier.size(32.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(file.name, color = TextPrimary, fontWeight = FontWeight.Medium)
-                        Text("${FileRepository.sizeText(file.size)}", color = TextSecondary, fontSize = 12.sp)
-                    }
-                }
-                SheetAction("Open with", Icons.Default.Visibility, TextPrimary) {
-                    sheetFile = null
-                    FileRepository.openFile(context, File(file.path))
-                }
-                SheetAction("Share", Icons.Default.Share, TextPrimary) { sheetFile = null; toast(context, "Share শীঘ্রই আসছে") }
-                SheetAction("Copy to", Icons.Default.ContentCopy, TextPrimary) { sheetFile = null; toast(context, "Copy শীঘ্রই আসছে") }
-                SheetAction("Move to", Icons.Default.DriveFileMove, TextPrimary) { sheetFile = null; toast(context, "Move শীঘ্রই আসছে") }
-                SheetAction("Rename", Icons.Default.Edit, TextPrimary) { sheetFile = null; toast(context, "Rename শীঘ্রই আসছে") }
-                SheetAction("Compress (ZIP)", Icons.Default.Archive, TextPrimary) { sheetFile = null; toast(context, "Compress শীঘ্রই আসছে") }
-                SheetAction("File details", Icons.Default.Info, TextPrimary) {
-                    sheetFile = null
-                    toast(context, "${file.name} • ${FileRepository.sizeText(file.size)}")
-                }
-                SheetAction("Delete", Icons.Default.Delete, ColorDanger) { sheetFile = null; toast(context, "Delete শীঘ্রই আসছে") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(label, color = tint)
-    }
-}
-
-private fun toast(context: android.content.Context, msg: String) {
-    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-}
-
-private fun iconFor(f: FileModel): androidx.compose.ui.graphics.vector.ImageVector = when {
-    f.isDirectory -> Icons.Default.Folder
-    f.extension == "apk" -> Icons.Default.Apps
-    f.extension in setOf("zip", "rar", "7z") -> Icons.Default.Archive
-    f.extension in setOf("jpg", "jpeg", "png", "gif", "webp") -> Icons.Default.Image
-    f.extension in setOf("mp4", "mkv", "avi", "mov") -> Icons.Default.Movie
-    f.extension in setOf("mp3", "wav", "aac", "m4a") -> Icons.Default.Audiotrack
-    f.extension in setOf("pdf", "doc", "docx", "txt") -> Icons.Default.Description
-    else -> Icons.Default.InsertDriveFile
-}
-
-private fun tintFor(f: FileModel): Color = when {
-    f.isDirectory -> ColorYellow
-    f.extension == "apk" -> ColorGreen
-    f.extension in setOf("zip", "rar", "7z") -> ColorCyan
-    f.extension in setOf("jpg", "jpeg", "png", "gif", "webp") -> ColorGreen
-    f.extension in setOf("mp4", "mkv", "avi", "mov") -> ColorRed
-    f.extension in setOf("mp3", "wav", "aac", "m4a") -> ColorPurple
-    f.extension == "pdf" -> ColorRed
-    f.extension in setOf("doc", "docx", "txt") -> ColorPurple
-    else -> TextPrimary
-}
-
-// ---------- Storage analyzer (demo values from design) ----------
-
-@Composable
-fun AnalyzerScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val bars = listOf(
-        Triple("Media", 580f, ColorCyan),
-        Triple("Apps", 420f, Accent),
-        Triple("System", 240f, ColorYellow),
-        Triple("Duplicates", 300f, ColorRed)
-    )
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
             Text("Storage analyzer", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         }
+
+        val r = report
+        if (r == null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(color = Accent)
+                Spacer(Modifier.width(12.dp))
+                Text("স্টোরেজ স্ক্যান হচ্ছে…", color = TextSecondary)
+            }
+            return@Column
+        }
+
+        val bars = listOf(
+            Triple("Media", r.media, ColorCyan),
+            Triple("Apps", r.apps, Accent),
+            Triple("Other", r.other, ColorYellow),
+            Triple("Duplicates", r.dupeBytes, ColorRed)
+        )
+        val maxBytes = bars.maxOf { it.second }.coerceAtLeast(1L)
+
         Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(16.dp)) {
-            Canvas(modifier = Modifier.fillMaxWidth().height(160.dp).padding(16.dp)) {
-                val max = 600f
-                val barW = size.width / (bars.size * 2f)
-                bars.forEachIndexed { i, (_, v, c) ->
-                    val h = size.height * (v / max)
-                    drawRoundRect(
-                        color = c,
-                        topLeft = Offset(i * barW * 2f + barW / 2f, size.height - h),
-                        size = Size(barW, h),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
-                    )
+            Column(modifier = Modifier.padding(16.dp)) {
+                Canvas(modifier = Modifier.fillMaxWidth().height(160.dp)) {
+                    val barW = size.width / (bars.size * 2f)
+                    bars.forEachIndexed { i, (_, v, c) ->
+                        val h = size.height * (v.toFloat() / maxBytes.toFloat())
+                        drawRoundRect(
+                            color = c,
+                            topLeft = Offset(i * barW * 2f + barW / 2f, size.height - h),
+                            size = Size(barW, h.coerceAtLeast(2f)),
+                            cornerRadius = CornerRadius(6f, 6f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    bars.forEach { (label, v, _) ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(label, color = TextSecondary, fontSize = 11.sp)
+                            Text(FileRepository.sizeText(v), color = TextPrimary, fontSize = 11.sp)
+                        }
+                    }
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
-                bars.forEach { (label, _, _) -> Text(label, color = TextSecondary, fontSize = 11.sp) }
-            }
         }
-        Text("Large files (>100MB)", color = TextPrimary, fontWeight = FontWeight.Medium)
-        listOf("Large file 1 — 100 MB", "Large file 2 — 130 MB", "Large file 3 — 192 MB").forEach { label ->
+
+        Text("বড় ফাইল (১০০ MB+)", color = TextPrimary, fontWeight = FontWeight.Medium)
+        if (r.large.isEmpty()) {
+            Text("কোনো বড় ফাইল নেই", color = TextSecondary, fontSize = 13.sp)
+        }
+        r.large.forEach { f ->
             Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg).clickable { toast(context, "ডেমো ডেটা") }.padding(12.dp),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg)
+                    .clickable { FileRepository.openFile(context, f) }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Default.Storage, contentDescription = null, tint = Accent)
                 Spacer(Modifier.width(12.dp))
-                Text(label, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(f.name, color = TextPrimary, fontSize = 14.sp)
+                    Text(FileRepository.sizeText(f.length()), color = TextSecondary, fontSize = 12.sp)
+                }
                 Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
             }
         }
+
         Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(16.dp)) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Duplicate files", color = TextPrimary, fontWeight = FontWeight.Medium)
-                Text("Duplicate ফাইল খুঁজে সরানোর সুবিধা শীঘ্রই আসছে", color = TextSecondary, fontSize = 12.sp)
+                Text(
+                    "${r.dupes.size} টি ডুপ্লিকেট, মোট ${FileRepository.sizeText(r.dupeBytes)}। প্রথম কপিটি রেখে বাকিগুলো রিসাইকেল বিনে যাবে।",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = { toast(context, "Clean up শীঘ্রই আসছে") }, modifier = Modifier.fillMaxWidth()) { Text("Clean up") }
+                Button(
+                    onClick = {
+                        r.dupes.forEach { FileOps.toRecycle(context, it) }
+                        Toast.makeText(context, "ডুপ্লিকেট সরানো হয়েছে", Toast.LENGTH_SHORT).show()
+                        reloadKey += 1
+                    },
+                    enabled = r.dupes.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Clean up") }
             }
         }
     }
 }
 
-// ---------- Safe folder ----------
+// ---------- Safe folder (PIN + fingerprint) ----------
 
 @Composable
-fun SafeFolderScreen(onBack: () -> Unit) {
+fun SafeFolderScreen(root: File, onBack: () -> Unit) {
     val context = LocalContext.current
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
+    val activity = context as? FragmentActivity
+    var pinSet by remember { mutableStateOf(AppPrefs.hasPin(context)) }
+    var unlocked by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val files by produceState(initialValue = emptyList<File>(), key1 = refresh, key2 = unlocked) {
+        value = withContext(Dispatchers.IO) { FileOps.listFiles(FileOps.safeDir(root), showHidden = true) }
+    }
+    val bioEnabled = AppPrefs.bool(context, "biometric", false)
+
+    if (!unlocked) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
+            }
+            Icon(Icons.Default.Lock, contentDescription = null, tint = Accent, modifier = Modifier.size(72.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(
+                if (pinSet) "Unlock Safe Folder" else "Safe Folder-এর জন্য PIN সেট করুন",
+                color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(20.dp))
+            PinPad(
+                title = if (pinSet) "PIN দিন" else "নতুন ৪-সংখ্যার PIN",
+                onComplete = { pin ->
+                    if (!pinSet) {
+                        AppPrefs.savePin(context, pin)
+                        pinSet = true
+                        unlocked = true
+                    } else if (AppPrefs.checkPin(context, pin)) {
+                        unlocked = true
+                    } else {
+                        Toast.makeText(context, "ভুল PIN", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+            if (pinSet && bioEnabled && activity != null) {
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = {
+                    showBiometric(
+                        activity,
+                        onSuccess = { unlocked = true },
+                        onFail = { Toast.makeText(context, "ফিঙ্গারপ্রিন্ট কাজ করেনি, PIN ব্যবহার করুন", Toast.LENGTH_SHORT).show() }
+                    )
+                }) {
+                    Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Fingerprint দিয়ে আনলক")
+                }
+            }
         }
-        Icon(Icons.Default.Fingerprint, contentDescription = null, tint = Accent, modifier = Modifier.size(120.dp))
-        Spacer(Modifier.height(24.dp))
-        Text("Unlock Safe Folder", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text("Fingerprint বা PIN দিয়ে আনলক করুন", color = TextSecondary, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(24.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            repeat(4) { Box(Modifier.size(12.dp).clip(CircleShape).background(TextSecondary)) }
+    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 8.dp, end = 12.dp)) {
+                IconButton(onClick = { unlocked = false; onBack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary)
+                }
+                Text("Safe Folder", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                IconButton(onClick = { unlocked = false }) { Icon(Icons.Default.Lock, "Lock", tint = Accent) }
+            }
+            FileListScreen(
+                title = "",
+                files = files,
+                root = root,
+                emptyText = "Safe Folder খালি। ব্রাউজার থেকে ফাইল-অপশন শিটে 'Move to Safe Folder' দিন।",
+                onBack = null,
+                onOpenDir = { },
+                onChanged = { refresh += 1 }
+            )
         }
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = { toast(context, "Safe Folder আনলক শীঘ্রই আসছে") }) { Text("Unlock") }
     }
 }
 
-// ---------- Settings ----------
+@Composable
+private fun PinPad(title: String, onComplete: (String) -> Unit) {
+    var input by remember { mutableStateOf("") }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, color = TextSecondary, fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            repeat(4) { i ->
+                Box(
+                    modifier = Modifier.size(14.dp).clip(CircleShape)
+                        .background(if (i < input.length) Accent else TrackColor)
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫")).forEach { keys ->
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                keys.forEach { k ->
+                    if (k.isEmpty()) {
+                        Spacer(Modifier.size(64.dp))
+                    } else {
+                        Box(
+                            modifier = Modifier.size(64.dp).clip(CircleShape).background(CardBg).clickable {
+                                if (k == "⌫") {
+                                    input = input.dropLast(1)
+                                } else if (input.length < 4) {
+                                    input += k
+                                    if (input.length == 4) {
+                                        val p = input
+                                        input = ""
+                                        onComplete(p)
+                                    }
+                                }
+                            },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(k, color = TextPrimary, fontSize = 22.sp)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+// ---------- Settings (persisted) ----------
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
-    var darkTheme by rememberSaveable { mutableStateOf(true) }
-    var showHidden by rememberSaveable { mutableStateOf(true) }
-    var biometric by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    var showHidden by remember { mutableStateOf(AppPrefs.bool(context, "show_hidden", false)) }
+    var biometric by remember { mutableStateOf(AppPrefs.bool(context, "biometric", false)) }
+    var grid by remember { mutableStateOf(AppPrefs.bool(context, "grid_default", false)) }
+    var retention by remember { mutableIntStateOf(AppPrefs.int(context, "retention_days", 30)) }
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
             Text("Explo Settings", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         }
-        SettingSwitch("Dark theme", Icons.Default.Settings, darkTheme) { darkTheme = it }
-        SettingSwitch("Show hidden files", Icons.Default.Visibility, showHidden) { showHidden = it }
-        SettingSwitch("Biometric lock", Icons.Default.Fingerprint, biometric) { biometric = it }
+        SettingSwitch("Show hidden files", Icons.Default.Visibility, showHidden) {
+            showHidden = it
+            AppPrefs.setBool(context, "show_hidden", it)
+        }
+        SettingSwitch("Biometric lock", Icons.Default.Fingerprint, biometric) {
+            biometric = it
+            AppPrefs.setBool(context, "biometric", it)
+        }
+        SettingSwitch("Grid view by default", Icons.Default.GridView, grid) {
+            grid = it
+            AppPrefs.setBool(context, "grid_default", it)
+        }
         Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg)
+                .clickable {
+                    val next = when (retention) { 7 -> 30; 30 -> 90; 90 -> 0; else -> 7 }
+                    retention = next
+                    AppPrefs.setInt(context, "retention_days", next)
+                }
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Default.Restore, contentDescription = null, tint = TextPrimary)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("Recycle Bin retention", color = TextPrimary)
-                Text("Monthly", color = TextSecondary, fontSize = 12.sp)
+                Text("ট্যাপ করে বদলান (৭ / ৩০ / ৯০ দিন / কখনো না)", color = TextSecondary, fontSize = 12.sp)
             }
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+            Text(if (retention == 0) "কখনো না" else "$retention দিন", color = Accent)
         }
     }
 }
 
 @Composable
-private fun SettingSwitch(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SettingSwitch(label: String, icon: ImageVector, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -548,4 +571,35 @@ private fun SettingSwitch(label: String, icon: androidx.compose.ui.graphics.vect
         Text(label, color = TextPrimary, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
     }
+}
+
+// ---------- Biometric helper ----------
+
+fun showBiometric(activity: FragmentActivity, onSuccess: () -> Unit, onFail: () -> Unit) {
+    val canUse = androidx.biometric.BiometricManager.from(activity)
+        .canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG)
+    if (canUse != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
+        onFail()
+        return
+    }
+    val prompt = androidx.biometric.BiometricPrompt(
+        activity,
+        androidx.core.content.ContextCompat.getMainExecutor(activity),
+        object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                onSuccess()
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                onFail()
+            }
+        }
+    )
+    prompt.authenticate(
+        androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Safe Folder আনলক")
+            .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .setNegativeButtonText("PIN ব্যবহার করুন")
+            .build()
+    )
 }
