@@ -74,9 +74,9 @@ enum class Screen { ONBOARDING, HOME, BROWSER, ANALYZER, SAFE, SETTINGS, RECENT,
 
 private data class DrawerEntry(val label: String, val icon: ImageVector, val action: () -> Unit)
 
-private fun crumbs(dir: File, root: File): String {
-    val rel = dir.absolutePath.removePrefix(root.absolutePath).trim('/')
-    return if (rel.isEmpty()) "Internal storage" else "Internal storage › " + rel.replace("/", " › ")
+private fun crumbs(dir: File, base: File, label: String): String {
+    val rel = dir.absolutePath.removePrefix(base.absolutePath).trim('/')
+    return if (rel.isEmpty()) label else "$label › " + rel.replace("/", " › ")
 }
 
 @Composable
@@ -85,6 +85,8 @@ fun ExploApp() {
     val root = FileRepository.root()
     var screen by remember { mutableStateOf(Screen.ONBOARDING) }
     var current by remember { mutableStateOf(root) }
+    var activeRoot by remember { mutableStateOf(root) }
+    val volumes = remember { FileRepository.volumes(context) }
     var refresh by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -95,15 +97,16 @@ fun ExploApp() {
 
     fun closeDrawer() { scope.launch { drawerState.close() } }
     fun go(s: Screen) { screen = s; closeDrawer() }
-    fun openDir(dir: File) { current = dir; go(Screen.BROWSER) }
+    fun openDir(dir: File, base: File = root) { activeRoot = base; current = dir; go(Screen.BROWSER) }
     fun changed() { refresh = refresh + 1 }
 
-    val drawerItems = listOf(
+    val drawerItems = listOfNotNull(
         DrawerEntry("Internal Storage", Icons.Default.Storage) { openDir(root) },
         DrawerEntry("Downloads", Icons.Default.Download) { openDir(File(root, "Download")) },
         DrawerEntry("DCIM (Camera)", Icons.Default.Image) { openDir(File(root, "DCIM")) },
         DrawerEntry("Documents", Icons.Default.Description) { openDir(File(root, "Documents")) },
         DrawerEntry("Telegram", Icons.Default.Folder) { openDir(File(root, "Telegram")) },
+        volumes.firstOrNull { it.removable }?.let { v -> DrawerEntry("SD Card", Icons.Default.Storage) { openDir(v.dir, v.dir) } },
         DrawerEntry("Recent", Icons.Default.Schedule) { go(Screen.RECENT) },
         DrawerEntry("Starred", Icons.Default.Star) { go(Screen.STARRED) },
         DrawerEntry("Safe Folder", Icons.Default.Lock) { go(Screen.SAFE) },
@@ -112,10 +115,10 @@ fun ExploApp() {
     )
 
     BackHandler(enabled = drawerState.isOpen) { closeDrawer() }
-    BackHandler(enabled = screen == Screen.BROWSER && current != root) {
-        current = current.parentFile ?: root
+    BackHandler(enabled = screen == Screen.BROWSER && current != activeRoot) {
+        current = current.parentFile ?: activeRoot
     }
-    BackHandler(enabled = screen != Screen.HOME && screen != Screen.ONBOARDING && !(screen == Screen.BROWSER && current != root)) {
+    BackHandler(enabled = screen != Screen.HOME && screen != Screen.ONBOARDING && !(screen == Screen.BROWSER && current != activeRoot)) {
         screen = Screen.HOME
     }
 
@@ -144,23 +147,26 @@ fun ExploApp() {
             when (screen) {
                 Screen.ONBOARDING -> OnboardingScreen(onStart = { screen = Screen.HOME })
                 Screen.HOME -> HomeScreen(
+                    root = root,
+                    volumes = volumes,
                     onMenu = { scope.launch { drawerState.open() } },
                     onCategory = { openDir(it) },
                     onAnalyzer = { screen = Screen.ANALYZER },
-                    onOpenFile = { FileRepository.openFile(context, it) }
+                    onOpenFile = { FileRepository.openFile(context, it) },
+                    onVolume = { openDir(it.dir, it.dir) }
                 )
                 Screen.BROWSER -> {
                     val files = remember(current, refresh) {
                         FileOps.listFiles(current, AppPrefs.bool(context, "show_hidden", false))
                     }
                     FileListScreen(
-                        title = if (current == root) "Internal storage" else current.name,
-                        subtitle = crumbs(current, root),
+                        title = if (current == activeRoot) (if (activeRoot == root) "Internal storage" else "SD Card") else current.name,
+                        subtitle = crumbs(current, activeRoot, if (activeRoot == root) "Internal storage" else "SD Card"),
                         files = files,
-                        root = root,
+                        root = activeRoot,
                         emptyText = "এই ফোল্ডার খালি বা পড়া যাচ্ছে না",
                         onBack = {
-                            if (current == root) screen = Screen.HOME else current = current.parentFile ?: root
+                            if (current == activeRoot) screen = Screen.HOME else current = current.parentFile ?: activeRoot
                         },
                         onOpenDir = { current = it },
                         onChanged = { changed() }

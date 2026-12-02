@@ -80,6 +80,7 @@ import com.example.darkfileexplorer.data.AppPrefs
 import com.example.darkfileexplorer.data.FileOps
 import com.example.darkfileexplorer.data.FileRepository
 import com.example.darkfileexplorer.data.StorageReport
+import com.example.darkfileexplorer.data.Volume
 import com.example.darkfileexplorer.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -157,16 +158,22 @@ fun OnboardingScreen(onStart: () -> Unit) {
 
 @Composable
 fun HomeScreen(
+    root: File,
+    volumes: List<Volume>,
     onMenu: () -> Unit,
     onCategory: (File) -> Unit,
     onAnalyzer: () -> Unit,
-    onOpenFile: (File) -> Unit
+    onOpenFile: (File) -> Unit,
+    onVolume: (Volume) -> Unit
 ) {
-    val (used, total) = remember { FileRepository.storage() }
-    val pct = if (total == 0L) 0f else used.toFloat() / total.toFloat()
-    val root = FileRepository.root()
-    val recent by produceState(initialValue = emptyList<File>(), key1 = root) {
-        value = withContext(Dispatchers.IO) { FileOps.recent(root).take(3) }
+    val context = LocalContext.current
+    var permTick by remember { mutableIntStateOf(0) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { permTick++ }
+    val hasAccess = remember(permTick) {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+    }
+    val recent by produceState(initialValue = emptyList<File>(), key1 = root, key2 = permTick) {
+        value = withContext(Dispatchers.IO) { if (hasAccess) FileOps.recent(root).take(3) else emptyList() }
     }
 
     Column(
@@ -180,21 +187,63 @@ fun HomeScreen(
             Icon(Icons.Default.Notifications, contentDescription = null, tint = TextSecondary)
         }
 
-        Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(16.dp)) {
-            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Internal Storage", color = TextPrimary, fontWeight = FontWeight.Medium)
+        if (!hasAccess) {
+            Card(colors = CardDefaults.cardColors(containerColor = CardSelected), shape = RoundedCornerShape(16.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("ফাইল দেখতে অনুমতি দরকার", color = TextPrimary, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "${FileRepository.sizeText(used)} of ${FileRepository.sizeText(total)}",
+                        "'All files access' চালু করলে ইন্টারনাল ও SD কার্ডের সব ফাইল দেখা যাবে।",
                         color = TextSecondary,
                         fontSize = 13.sp
                     )
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = onAnalyzer) { Text("Clean up") }
+                    Button(onClick = {
+                        permLauncher.launch(
+                            Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                        )
+                    }) { Text("অনুমতি দিন") }
                 }
-                StorageDonut(pct)
             }
+        }
+
+        Text("Storage", color = TextPrimary, fontWeight = FontWeight.Medium)
+        volumes.forEach { v ->
+            val used = v.total - v.free
+            val pct = if (v.total == 0L) 0f else used.toFloat() / v.total.toFloat()
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable { onVolume(v) },
+                colors = CardDefaults.cardColors(containerColor = CardBg),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(v.label, color = TextPrimary, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "${FileRepository.sizeText(used)} used of ${FileRepository.sizeText(v.total)}",
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            "${FileRepository.sizeText(v.free)} free",
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
+                        if (!v.removable) {
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = onAnalyzer) { Text("Clean up") }
+                        }
+                    }
+                    StorageDonut(pct)
+                }
+            }
+        }
+        if (volumes.none { it.removable }) {
+            Text("SD কার্ড পাওয়া যায়নি", color = TextSecondary, fontSize = 12.sp)
         }
 
         Text("Categories", color = TextPrimary, fontWeight = FontWeight.Medium)
